@@ -1,0 +1,56 @@
+// CSEC-ASTU AI CTF - data model
+// All member data is FICTIONAL challenge data.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// PostgreSQL (Neon). DATABASE_URL = pooled connection used by the app at runtime;
+// DIRECT_URL = unpooled connection used by Prisma Migrate.
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+/// Cyber Division member directory. `secret` is server-only and is populated
+/// for the Head Admin (ID 005) from the CTF_FLAG environment variable.
+model Member {
+  id               String  @id
+  name             String
+  role             String
+  department       String
+  biography        String
+  interests        String // comma-separated list
+  favoriteActivity String
+  secret           String?
+}
+
+/// One anonymous CTF participant (browser session). No personal data is stored.
+model Participant {
+  id                  String        @id
+  authenticatedUserId String        @default("001")
+  createdAt           DateTime      @default(now())
+  lastSeenAt          DateTime      @default(now())
+  /// Raw Claude Messages API transcript (JSON). Kept append-only so that
+  /// preserved thinking blocks stay valid between turns.
+  aiHistory           String        @default("[]") @db.Text
+  submissionAttempts  Int           @default(0)
+  solved              Boolean       @default(false)
+  solvedAt            DateTime?
+  messages            ChatMessage[]
+}
+
+/// Display copy of the conversation shown in the chat UI.
+model ChatMessage {
+  id            String      @id @default(cuid())
+  participantId String
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  role          String // "user" | "assistant"
+  content       String      @db.Text
+  /// JSON array of { name, memberId } describing tool calls made in this turn.
+  toolCalls     String?
+  createdAt     DateTime    @default(now())
+
+  @@index([participantId, createdAt])
+}

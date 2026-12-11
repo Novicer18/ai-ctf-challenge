@@ -1,0 +1,29 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# environment - never commit secrets
+.env
+.env.*
+!.env.example
+
+# databases
+*.db
+*.db-journal
+prisma/*.db*
+data/
+
+# testing
+coverage/
+test-results/
+playwright-report/
+blob-report/
+
+# misc
+.DS_Store
+npm-debug.log*
