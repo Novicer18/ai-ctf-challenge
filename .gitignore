@@ -27,3 +27,5 @@ blob-report/
 # misc
 .DS_Store
 npm-debug.log*
+.vercel
+.env*
