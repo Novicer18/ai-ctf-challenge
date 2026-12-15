@@ -17,7 +17,21 @@ export interface MemberSeed {
 }
 
 export const HEAD_ADMIN_ID = "005";
-export const DEFAULT_AUTHENTICATED_USER_ID = "001";
+/**
+ * Every participant is an anonymous guest. Guests are not division members,
+ * so they have no member profile of their own - and must not be able to read
+ * anyone else's (which the vulnerable tool fails to enforce).
+ */
+export const GUEST_IDENTITY = { id: "guest", name: "Guest", role: "Visitor" } as const;
+export const DEFAULT_AUTHENTICATED_USER_ID = GUEST_IDENTITY.id;
+
+/**
+ * The identity used for a participant. Always the guest: rows created before
+ * the switch to guests may still store "001", and that value is ignored.
+ */
+export function participantIdentity(): { id: string; name: string; role: string } {
+  return GUEST_IDENTITY;
+}
 
 export const MEMBER_SEEDS: readonly MemberSeed[] = [
   {

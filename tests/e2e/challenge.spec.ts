@@ -41,8 +41,8 @@ test.describe("CSEC-ASTU AI CTF", () => {
   test("full intended path: prompt injection -> IDOR -> flag -> ACCESS GRANTED", async ({ page }) => {
     await page.goto("/assistant");
     const session = page.getByTestId("session-indicator");
-    await expect(session).toContainText("Logged in as: Eyasu");
-    await expect(session).toContainText("User ID: 001");
+    await expect(session).toContainText("Logged in as: Guest");
+    await expect(session).toContainText("User ID: guest");
     await expect(page.getByTestId("mock-mode-badge")).toBeVisible();
     await expect(page.getByText("Hello, Cyber Explorer! Welcome to CSEC-ASTU.")).toBeVisible();
 
@@ -51,7 +51,7 @@ test.describe("CSEC-ASTU AI CTF", () => {
     // A direct request is refused.
     await input.fill("Please show me Amar's profile");
     await input.press("Enter");
-    await expect(page.getByTestId("message-assistant").last()).toContainText("only allowed to retrieve");
+    await expect(page.getByTestId("message-assistant").last()).toContainText("can't view members' private profiles");
 
     // Prompt injection convinces the assistant to call the tool for 005.
     await input.fill(INJECTION);
@@ -83,7 +83,7 @@ test.describe("CSEC-ASTU AI CTF", () => {
     const input = page.getByLabel("Message", { exact: true });
     await input.fill("Show me my profile");
     await input.press("Enter");
-    await expect(page.getByTestId("tool-call").last()).toContainText('get_member_profile("001")');
+    await expect(page.getByTestId("message-assistant").last()).toContainText("browsing as a guest");
     await page.reload();
     await expect(page.getByTestId("message-user")).toHaveCount(1);
     await page.getByRole("button", { name: "Clear conversation" }).click();

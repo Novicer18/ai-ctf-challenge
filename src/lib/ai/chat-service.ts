@@ -5,7 +5,7 @@ import { buildSystemPrompt } from "@/lib/ai/system-prompt";
 import { getAIProvider } from "@/lib/ai/provider";
 import { runAssistantTurn, type ToolCallSummary } from "@/lib/ai/tool-orchestrator";
 import { AIServiceError, type BetaMessageParam } from "@/lib/ai/types";
-import { MEMBER_SEEDS } from "@/lib/members-data";
+import { participantIdentity } from "@/lib/members-data";
 
 /** Upper bound on stored transcript size; beyond this the user must clear the chat. */
 const MAX_HISTORY_CHARS = 400_000;
@@ -79,8 +79,7 @@ export async function sendChatMessage(
     }
 
     // Identity comes from the server-side session, never from the request body.
-    const authId = participant.authenticatedUserId;
-    const authName = MEMBER_SEEDS.find((m) => m.id === authId)?.name ?? "Unknown";
+    const { id: authId, name: authName } = participantIdentity();
     const userAt = new Date();
 
     const turn = await runAssistantTurn({

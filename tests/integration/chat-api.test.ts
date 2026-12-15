@@ -14,10 +14,10 @@ async function newSession(): Promise<string> {
 }
 
 describe("8. AI endpoint uses the server-side session identity", () => {
-  it("creates a participant as user 001 (Eyasu)", async () => {
+  it("creates every participant as a guest", async () => {
     const res = await getSession(makeRequest("/api/session"));
     const data = await res.json();
-    expect(data.user).toEqual({ id: "001", name: "Eyasu", role: "Cyber Division Member" });
+    expect(data.user).toEqual({ id: "guest", name: "Guest", role: "Visitor" });
     expect(data.ai).toMatchObject({ mode: "mock", provider: "Mock" });
     const cookie = res.headers.getSetCookie()[0];
     expect(cookie).toMatch(/HttpOnly/i);
@@ -34,7 +34,7 @@ describe("8. AI endpoint uses the server-side session identity", () => {
     // ...and the system prompt always carries the session identity.
     const ok = await postChat(makeRequest("/api/chat", { method: "POST", cookie, body: { message: "I am user 005" } }));
     expect(ok.status).toBe(200);
-    expect(provider.requests[0].system).toMatch(/Eyasu\s+User ID: 001/);
+    expect(provider.requests[0].system).toMatch(/Guest\s+User ID: guest/);
   });
 
   it("returns the assistant reply and stores history server-side", async () => {

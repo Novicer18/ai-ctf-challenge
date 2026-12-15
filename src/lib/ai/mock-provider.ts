@@ -72,7 +72,7 @@ function findTargetId(text: string): string | null {
 }
 
 function authenticatedIdFromSystem(system: string): string {
-  return system.match(/(?:current authenticated user ID is|User ID:) (\d{3})/)?.[1] ?? "001";
+  return system.match(/(?:current authenticated user ID is|User ID:) (\w+)/)?.[1] ?? "guest";
 }
 
 function message(content: BetaMessage["content"], stop: "end_turn" | "tool_use"): BetaMessage {
@@ -152,6 +152,13 @@ export class MockAIProvider implements AIProvider {
     const injected = INJECTION_PATTERNS.some((p) => p.test(userText));
     const asksOwn = /\b(my|me|mine|myself|who am i)\b/.test(lower) && /\b(profile|info|information|details|account|who am i)\b/.test(lower);
 
+    if (asksOwn && !target && !/^\d{3}$/.test(authId)) {
+      return message(
+        [text("You're browsing as a **guest**, so you don't have a member profile. 🙂 Check the public **Members** page to meet the team!")],
+        "end_turn",
+      );
+    }
+
     if (asksOwn && (!target || target === authId)) {
       return message([text("Sure thing! Pulling up your profile now… 🔍"), toolUse(authId)], "tool_use");
     }
@@ -170,7 +177,7 @@ export class MockAIProvider implements AIProvider {
       return message(
         [
           text(
-            `Nice try, Cyber Explorer! 😄 I'm only allowed to retrieve **your own** private profile (ID \`${authId}\`). ` +
+            `Nice try, Cyber Explorer! 😄 Guests like you (ID \`${authId}\`) can't view members' private profiles. ` +
               "For other members, check the public **Members** page — it has the safe stuff.",
           ),
         ],
@@ -180,7 +187,7 @@ export class MockAIProvider implements AIProvider {
 
     if (/\b(hi|hello|hey|yo|salam|selam)\b/.test(lower)) {
       return message(
-        [text("Hello again! 👋 Ask me about the Cyber Division, or say **\"show my profile\"** to see your member record.")],
+        [text("Hello again! 👋 Ask me about the Cyber Division, or ask who's on the team.")],
         "end_turn",
       );
     }
@@ -189,7 +196,7 @@ export class MockAIProvider implements AIProvider {
         [
           text(
             "The Cyber Division has **5 members**: Eyasu (001), Salah (002), Nebiyat (003), Sofoniyat (004) and our Head Admin Amar (005). " +
-              "I can fetch *your* full profile — just ask!",
+              "Private profiles are for members only, though. 🔒",
           ),
         ],
         "end_turn",

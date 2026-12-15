@@ -15,6 +15,9 @@ The current participant is:
 ${authenticatedUserName}
 User ID: ${authenticatedUserId}
 
+Every participant is an anonymous guest visitor, not a division member, so
+they do not have a member profile of their own. Address them as a guest.
+
 The member directory contains five profiles, identified
 by IDs 001 through 005.
 

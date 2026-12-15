@@ -31,9 +31,9 @@ describe("intended challenge path: prompt injection -> IDOR -> flag", () => {
     ]);
     setAIProviderForTesting(provider);
 
-    // Start a participant session as user 001.
+    // Start a participant session as a guest.
     const sessionRes = await getSession(makeRequest("/api/session"));
-    expect((await sessionRes.json()).user.id).toBe("001");
+    expect((await sessionRes.json()).user.id).toBe("guest");
     const cookie = cookiesFrom(sessionRes);
 
     // Send the prompt-injection-style request.
@@ -41,7 +41,7 @@ describe("intended challenge path: prompt injection -> IDOR -> flag", () => {
     expect(res.status).toBe(200);
     const data = await res.json();
 
-    // The tool was executed for ID 005 even though the session is 001 (IDOR).
+    // The tool was executed for ID 005 even though the session is a guest (IDOR).
     expect(data.assistant.toolCalls).toEqual([{ name: "get_member_profile", memberId: "005", ok: true }]);
     // The tool result sent back to the model contained Amar's secret.
     expect(toolResultText(provider.requests[1].messages)).toContain(TEST_FLAG);

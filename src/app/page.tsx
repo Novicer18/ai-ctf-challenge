@@ -46,7 +46,7 @@ export default function HomePage() {
               </ButtonLink>
             </div>
             <p className="mt-8 font-mono text-xs text-slate-500">
-              <span className="text-neon-400">$</span> whoami <span className="text-slate-600">→</span> eyasu (uid=001)
+              <span className="text-neon-400">$</span> whoami <span className="text-slate-600">→</span> guest
               <span className="ml-1 animate-blink text-neon-400">▌</span>
             </p>
           </div>

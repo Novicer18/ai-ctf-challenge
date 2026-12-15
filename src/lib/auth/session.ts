@@ -12,7 +12,7 @@ import { DEFAULT_AUTHENTICATED_USER_ID } from "@/lib/members-data";
  *
  * Each browser gets a random participant ID stored in a signed, HttpOnly,
  * SameSite=Strict cookie. The participant row records the *server-side*
- * authenticated identity (always member 001 / Eyasu for this challenge), the
+ * authenticated identity (always an anonymous guest for this challenge), the
  * private chat transcript, and challenge progress. No personal data is
  * collected.
  */
