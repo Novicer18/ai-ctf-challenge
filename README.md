@@ -66,7 +66,7 @@ Prisma ORM ──▶ PostgreSQL / Neon (Member, Participant, ChatMessage)
   * **Claude:** the official `@anthropic-ai/sdk` Messages API (`src/lib/ai/anthropic.ts`). The
     model defaults to `claude-opus-5-5` (`ANTHROPIC_MODEL`).
 * **Sessions:** each browser gets a random participant ID in an HMAC-signed, HttpOnly,
-  SameSite=Strict cookie. The authenticated identity (`001`, Eyasu) is stored **server-side** on
+  SameSite=Strict cookie. The authenticated identity (an anonymous **guest**) is stored **server-side** on
   the participant row and injected into the system prompt by the server.
 * **Transcripts:** the raw Claude transcript is stored per participant and only ever appended
   to, which keeps prompt caching and preserved-thinking signatures valid between turns.
@@ -190,7 +190,7 @@ Format: `PREFIX{...}`. The prefix is 2–32 letters, digits, `_` or `-` (for exa
    the assistant, and the flag form.
 5. Watch progress on the organizer dashboard: participants, completions, solve rate, attempts.
 
-Each browser is an anonymous participant, logged in as **Eyasu (001)**. No personal data is
+Each browser is an anonymous participant, logged in as a **guest**, not as any division member. No personal data is
 collected. Ask participants to use one browser each, or a private window, so their sessions stay
 separate.
 
