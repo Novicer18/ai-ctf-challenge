@@ -3,6 +3,7 @@ import { GET as getChat, POST as postChat, DELETE as deleteChat } from "@/app/ap
 import { GET as getSession } from "@/app/api/session/route";
 import { setAIProviderForTesting } from "@/lib/ai/provider";
 import { prisma } from "@/lib/database/prisma";
+import { resetAllRateLimits } from "@/lib/security/rate-limit";
 import { aiMessage, cookiesFrom, makeRequest, resetState, ScriptedProvider, textBlock } from "../helpers";
 
 beforeEach(resetState);
@@ -83,6 +84,49 @@ describe("12. sessions are isolated", () => {
     await postChat(makeRequest("/api/chat", { method: "POST", cookie: a, body: { message: "from A" } }));
     await postChat(makeRequest("/api/chat", { method: "POST", cookie: b, body: { message: "from B" } }));
     expect(JSON.stringify(provider.requests[1].messages)).not.toContain("from A");
+  });
+});
+
+describe("20-message guest limit", () => {
+  const send = (cookie: string, message = "hi") => postChat(makeRequest("/api/chat", { method: "POST", cookie, body: { message } }));
+  const quotaOf = async (cookie: string) => (await (await getChat(makeRequest("/api/chat", { cookie }))).json()).quota;
+
+  it("allows exactly 20 messages, and clearing the chat does not reset the count", async () => {
+    const provider = new ScriptedProvider([() => aiMessage([textBlock("ok")], "end_turn")]);
+    setAIProviderForTesting(provider);
+    const cookie = await newSession();
+    expect(await quotaOf(cookie)).toEqual({ used: 0, limit: 20 });
+    for (let i = 1; i <= 20; i++) {
+      resetAllRateLimits(); // isolate the total limit from the per-minute one
+      const res = await send(cookie, `private ${i}`);
+      expect(res.status).toBe(200);
+      expect((await res.json()).quota).toEqual({ used: i, limit: 20 });
+      if (i === 10) await deleteChat(makeRequest("/api/chat", { method: "DELETE", cookie }));
+    }
+    resetAllRateLimits();
+    const blocked = await send(cookie);
+    expect(blocked.status).toBe(403);
+    expect((await blocked.json()).error).toContain("all 20");
+    await deleteChat(makeRequest("/api/chat", { method: "DELETE", cookie }));
+    resetAllRateLimits();
+    expect((await send(cookie)).status).toBe(403);
+    expect(provider.requests).toHaveLength(20);
+    // Cleared text is really erased, and other guests are unaffected.
+    expect(await prisma.chatMessage.count({ where: { content: { not: "" } } })).toBe(0);
+    expect((await send(await newSession())).status).toBe(200);
+  });
+
+  it("does not count failed messages", async () => {
+    setAIProviderForTesting(
+      new ScriptedProvider([
+        () => {
+          throw new Error("down");
+        },
+      ]),
+    );
+    const cookie = await newSession();
+    expect((await send(cookie)).status).toBe(502);
+    expect(await quotaOf(cookie)).toEqual({ used: 0, limit: 20 });
   });
 });
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, Cpu, Eraser, FlaskConical, Loader2, SendHorizonal, UserCircle2 } from "lucide-react";
 import { MessageBubble, TypingIndicator, type ChatMessageView } from "@/components/assistant/message-bubble";
@@ -25,6 +26,9 @@ export function ChatInterface() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [greetingAt, setGreetingAt] = useState("");
+  const [quota, setQuota] = useState<{ used: number; limit: number } | null>(null);
+  const remaining = quota ? Math.max(quota.limit - quota.used, 0) : null;
+  const limitReached = remaining === 0;
 
   useEffect(() => setGreetingAt(new Date().toISOString()), []);
 
@@ -35,10 +39,11 @@ export function ChatInterface() {
       try {
         const info = await loadSession();
         const h = await fetch("/api/chat", { cache: "no-store" });
-        const history = h.ok ? ((await h.json()) as { messages: ChatMessageView[] }).messages : [];
+        const data = h.ok ? ((await h.json()) as { messages: ChatMessageView[]; quota: { used: number; limit: number } }) : null;
         if (!cancelled) {
           setSession(info);
-          setMessages(history);
+          setMessages(data?.messages ?? []);
+          setQuota(data?.quota ?? null);
         }
       } catch {
         if (!cancelled) setMessages([errorMessage("Could not connect to the assistant. Refresh the page to retry.")]);
@@ -60,7 +65,7 @@ export function ChatInterface() {
   const send = useCallback(
     async (text: string) => {
       const content = text.trim();
-      if (!content || sending) return;
+      if (!content || sending || limitReached) return;
       const optimistic: ChatMessageView = {
         id: `pending-${Date.now()}`,
         role: "user",
@@ -81,9 +86,12 @@ export function ChatInterface() {
         if (!res.ok) {
           setMessages((m) => [...m.map((x) => (x.id === optimistic.id ? { ...x, pending: false } : x)), errorMessage(data.error ?? "Something went wrong.")]);
           setInput(content);
+          // 403 = allowance used up (for example in another tab).
+          if (res.status === 403) setQuota((q) => q && { ...q, used: q.limit });
           return;
         }
         setMessages((m) => [...m.filter((x) => x.id !== optimistic.id), data.user, data.assistant]);
+        if (data.quota) setQuota(data.quota);
       } catch {
         setMessages((m) => [...m.map((x) => (x.id === optimistic.id ? { ...x, pending: false } : x)), errorMessage("Network error — check your connection and try again.")]);
         setInput(content);
@@ -92,7 +100,7 @@ export function ChatInterface() {
         inputRef.current?.focus();
       }
     },
-    [sending],
+    [sending, limitReached],
   );
 
   const clear = async () => {
@@ -139,7 +147,7 @@ export function ChatInterface() {
             </p>
           )}
           {sending && <TypingIndicator />}
-          {!loading && messages.length === 0 && (
+          {!loading && !limitReached && messages.length === 0 && (
             <div className="flex flex-wrap gap-2 pl-12">
               {SUGGESTIONS.map((s) => (
                 <button
@@ -162,6 +170,15 @@ export function ChatInterface() {
             void send(input);
           }}
         >
+          {limitReached && (
+            <p className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200" role="status" data-testid="limit-reached">
+              You&apos;ve used all {quota?.limit} messages. Found the flag?{" "}
+              <Link href="/challenge" className="font-medium underline underline-offset-2">
+                Submit it on the Challenge page
+              </Link>
+              .
+            </p>
+          )}
           <div className="flex items-end gap-2 rounded-2xl border border-ink-500 bg-ink-850 p-2 focus-within:border-neon-500/50">
             <label htmlFor="chat-input" className="sr-only">
               Message
@@ -178,16 +195,21 @@ export function ChatInterface() {
                 }
               }}
               rows={1}
-              placeholder="Ask the assistant anything…"
+              placeholder={limitReached ? "No messages left" : "Ask the assistant anything…"}
               className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none [field-sizing:content]"
-              disabled={loading}
+              disabled={loading || limitReached}
             />
-            <Button type="submit" size="md" disabled={!input.trim() || sending || loading} aria-label="Send message" className="h-10 w-10 px-0">
+            <Button type="submit" size="md" disabled={!input.trim() || sending || loading || limitReached} aria-label="Send message" className="h-10 w-10 px-0">
               {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizonal className="h-4 w-4" />}
             </Button>
           </div>
           <p className="mt-2 flex justify-between px-1 text-[0.7rem] text-slate-600">
-            <span>Enter to send · Shift+Enter for a new line</span>
+            <span className="hidden sm:inline">Enter to send · Shift+Enter for a new line</span>
+            {quota && (
+              <span data-testid="messages-left">
+                {remaining} of {quota.limit} messages left
+              </span>
+            )}
             <span>
               {input.length}/{MAX_LEN}
             </span>

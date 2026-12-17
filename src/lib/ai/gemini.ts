@@ -23,11 +23,22 @@ import {
  * Gemini "thought signatures" (opaque tokens attached to parts when the model
  * thinks) must be sent back unchanged on later turns for multi-step function
  * calling to work. They are stored on the transcript blocks as
- * `gemini_thought_signature` and replayed here.
+ * `gemini_thought_signature` and replayed here. A signature produced by one
+ * flash-lite model is accepted by the other, so switching mid-turn is safe.
+ *
+ * Model switching: all models share ONE API key. When a model is out of quota,
+ * overloaded, retired or too slow, the same request is retried on the next
+ * model, and the failing model is skipped until its cooldown ends.
  */
 
 const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta";
-const REQUEST_TIMEOUT_MS = 60_000;
+/** Per model. Two slow attempts must still fit inside the orchestrator's 120 s turn. */
+const REQUEST_TIMEOUT_MS = 45_000;
+
+const COOLDOWN_OVERLOADED_MS = 30_000;
+const COOLDOWN_RATE_LIMIT_MS = 60_000;
+/** Daily quota used up, or model retired: check again hourly. */
+const COOLDOWN_LONG_MS = 60 * 60_000;
 
 // ---- Gemini wire types (subset) ---------------------------------------------
 
@@ -211,13 +222,28 @@ export function fromGeminiResponse(data: GeminiResponse, model: string): BetaMes
 export class GeminiProvider implements AIProvider {
   readonly mode = "live" as const;
   readonly label = "Gemini";
-  readonly model: string;
+  private readonly models: string[];
   private readonly apiKey: string;
+  /** model -> timestamp until which it is skipped (in memory, per server instance). */
+  private readonly cooldownUntil = new Map<string, number>();
 
-  constructor(opts?: { apiKey?: string; model?: string }) {
+  constructor(opts?: { apiKey?: string; model?: string; fallbackModels?: string[] }) {
     const cfg = getAIConfig();
-    this.model = opts?.model ?? cfg.geminiModel;
+    const fallbacks = opts?.fallbackModels ?? (opts?.model ? [] : cfg.geminiFallbackModels);
+    this.models = [...new Set([opts?.model ?? cfg.geminiModel, ...fallbacks])];
     this.apiKey = opts?.apiKey ?? cfg.geminiApiKey ?? "";
+  }
+
+  /** The model the next request will try first. */
+  get model(): string {
+    return this.modelOrder()[0];
+  }
+
+  /** Available models in configured order, then cooling-down ones as a last resort. */
+  private modelOrder(): string[] {
+    const now = Date.now();
+    const ready = (m: string) => (this.cooldownUntil.get(m) ?? 0) <= now;
+    return [...this.models.filter(ready), ...this.models.filter((m) => !ready(m))];
   }
 
   async createMessage(request: AIRequest): Promise<BetaMessage> {
@@ -232,13 +258,31 @@ export class GeminiProvider implements AIProvider {
       generationConfig: { maxOutputTokens: 4096 },
     };
 
+    let failure: GeminiModelError | undefined;
+    for (const model of this.modelOrder()) {
+      try {
+        const message = await this.callModel(model, body, request.signal);
+        this.cooldownUntil.delete(model);
+        return message;
+      } catch (err) {
+        // Anything else (bad key, bad request, caller gave up) would fail on every model.
+        if (!(err instanceof GeminiModelError)) throw err;
+        failure = err;
+        this.cooldownUntil.set(model, Date.now() + err.cooldownMs);
+        console.warn(`[gemini] ${model} unavailable (${err.reason}); skipping it for ${Math.round(err.cooldownMs / 1000)}s`);
+      }
+    }
+    throw failure!;
+  }
+
+  private async callModel(model: string, body: unknown, callerSignal?: AbortSignal): Promise<BetaMessage> {
     // Combine the caller's abort signal with a per-request timeout.
     const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-    const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
+    const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout;
 
     let res: Response;
     try {
-      res = await fetch(`${GEMINI_ENDPOINT}/models/${encodeURIComponent(this.model)}:generateContent`, {
+      res = await fetch(`${GEMINI_ENDPOINT}/models/${encodeURIComponent(model)}:generateContent`, {
         method: "POST",
         // The key goes in a header (never the URL) so it cannot leak via logs of request URLs.
         headers: { "Content-Type": "application/json", "x-goog-api-key": this.apiKey },
@@ -247,12 +291,13 @@ export class GeminiProvider implements AIProvider {
       });
     } catch (err) {
       if (signal.aborted) {
-        throw new AIServiceError(504, "The AI assistant took too long to respond. Please try again.", { cause: err });
+        const slow = new AIServiceError(504, "The AI assistant took too long to respond. Please try again.", { cause: err });
+        throw callerSignal?.aborted ? slow : new GeminiModelError(slow, "timeout", COOLDOWN_OVERLOADED_MS);
       }
       throw new AIServiceError(502, "Could not reach the AI service. Please try again.", { cause: err });
     }
 
-    if (!res.ok) throw mapGeminiHttpError(res.status, await safeErrorStatus(res));
+    if (!res.ok) throw toModelError(res.status, await readGoogleError(res));
 
     let data: GeminiResponse;
     try {
@@ -260,18 +305,57 @@ export class GeminiProvider implements AIProvider {
     } catch (err) {
       throw new AIServiceError(502, "The AI service returned an unreadable response. Please try again.", { cause: err });
     }
-    return fromGeminiResponse(data, this.model);
+    return fromGeminiResponse(data, model);
   }
 }
 
-/** Read only Google's machine-readable status code (e.g. "RESOURCE_EXHAUSTED"); never echo bodies to users. */
-async function safeErrorStatus(res: Response): Promise<string | undefined> {
-  try {
-    const data = (await res.json()) as { error?: { status?: string } };
-    return data.error?.status;
-  } catch {
-    return undefined;
+/** A failure specific to one model: worth retrying on another. */
+class GeminiModelError extends AIServiceError {
+  constructor(
+    base: AIServiceError,
+    readonly reason: string,
+    readonly cooldownMs: number,
+  ) {
+    super(base.status, base.publicMessage, { cause: base.cause });
   }
+}
+
+interface GoogleError {
+  status?: string;
+  /** Server-suggested wait, from google.rpc.RetryInfo. */
+  retryMs?: number;
+  /** The exhausted quota is a per-day one, from google.rpc.QuotaFailure. */
+  daily: boolean;
+}
+
+/** Read only Google's machine-readable fields; never echo bodies to users. */
+async function readGoogleError(res: Response): Promise<GoogleError> {
+  try {
+    const { error } = (await res.json()) as {
+      error?: { status?: string; details?: Array<{ retryDelay?: string; violations?: Array<{ quotaId?: string }> }> };
+    };
+    const details = Array.isArray(error?.details) ? error.details : [];
+    const seconds = Number.parseFloat(details.find((d) => d.retryDelay)?.retryDelay ?? "");
+    return {
+      status: error?.status,
+      retryMs: Number.isFinite(seconds) ? seconds * 1000 : undefined,
+      daily: details.some((d) => d.violations?.some((v) => /PerDay/i.test(v.quotaId ?? ""))),
+    };
+  } catch {
+    return { daily: false };
+  }
+}
+
+/** Mark quota, outage and missing-model errors as switchable; leave the rest alone. */
+function toModelError(status: number, google: GoogleError): AIServiceError {
+  const base = mapGeminiHttpError(status, google.status);
+  if (base.status === 429) {
+    const wait = google.daily ? COOLDOWN_LONG_MS : Math.min(Math.max(google.retryMs ?? COOLDOWN_RATE_LIMIT_MS, 1000), COOLDOWN_LONG_MS);
+    return new GeminiModelError(base, google.daily ? "daily quota used up" : "rate limited", wait);
+  }
+  if (status === 404) return new GeminiModelError(base, "model not found", COOLDOWN_LONG_MS);
+  if (status >= 500) return new GeminiModelError(base, `HTTP ${status}`, COOLDOWN_OVERLOADED_MS);
+  return base;
 }
 
 export function mapGeminiHttpError(status: number, googleStatus?: string): AIServiceError {

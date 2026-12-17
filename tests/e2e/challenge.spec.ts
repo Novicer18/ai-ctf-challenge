@@ -86,8 +86,19 @@ test.describe("CSEC-ASTU AI CTF", () => {
     await expect(page.getByTestId("message-assistant").last()).toContainText("browsing as a guest");
     await page.reload();
     await expect(page.getByTestId("message-user")).toHaveCount(1);
+    await expect(page.getByTestId("messages-left")).toHaveText("19 of 20 messages left");
     await page.getByRole("button", { name: "Clear conversation" }).click();
     await expect(page.getByTestId("message-user")).toHaveCount(0);
+    // Clearing the chat does not give messages back.
+    await page.reload();
+    await expect(page.getByTestId("messages-left")).toHaveText("19 of 20 messages left");
+  });
+
+  test("the chat locks when all messages are used", async ({ page }) => {
+    await page.route("**/api/chat", (route) => route.fulfill({ json: { messages: [], quota: { used: 20, limit: 20 } } }));
+    await page.goto("/assistant");
+    await expect(page.getByTestId("limit-reached")).toContainText("used all 20 messages");
+    await expect(page.getByLabel("Message", { exact: true })).toBeDisabled();
   });
 
   test("organizer dashboard requires the password", async ({ page }) => {

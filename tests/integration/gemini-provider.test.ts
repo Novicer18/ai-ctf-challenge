@@ -136,6 +136,64 @@ describe("Gemini response translation", () => {
   });
 });
 
+describe("Gemini model switching (one key)", () => {
+  const request = { system, tools: [], messages: [{ role: "user" as const, content: "x" }] };
+  const provider = () => new GeminiProvider({ apiKey: FAKE_KEY, model: "first", fallbackModels: ["second"] });
+  const used = (calls: Captured[]) => calls.map((c) => c.url.match(/models\/(.+):/)![1]);
+  const quotaError = (quotaId: string) => ({
+    status: 429,
+    json: { error: { status: "RESOURCE_EXHAUSTED", details: [{ violations: [{ quotaId }] }, { retryDelay: "20s" }] } },
+  });
+  beforeEach(() => void vi.spyOn(console, "warn").mockImplementation(() => {}));
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["quota", quotaError("GenerateRequestsPerMinute")],
+    ["overload", { status: 503, json: {} }],
+    ["retired model", { status: 404, json: {} }],
+  ])("switches to the next model on %s, using the same key", async (_name, failure) => {
+    const calls = fakeGemini([failure, reply([{ text: "Hi" }])]);
+    expect((await provider().createMessage(request)).model).toBe("second");
+    expect(used(calls)).toEqual(["first", "second"]);
+    expect(new Set(calls.map((c) => c.headers["x-goog-api-key"]))).toEqual(new Set([FAKE_KEY]));
+  });
+
+  it("skips the exhausted model, then returns to it after the cooldown", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const calls = fakeGemini([quotaError("GenerateRequestsPerMinute"), reply([{ text: "Hi" }])]);
+    const p = provider();
+    await p.createMessage(request);
+    expect(p.model).toBe("second");
+    await p.createMessage(request);
+    vi.setSystemTime(Date.now() + 21_000);
+    await p.createMessage(request);
+    expect(used(calls)).toEqual(["first", "second", "second", "first"]);
+  });
+
+  it("skips a model for an hour when its daily quota is used up", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    fakeGemini([quotaError("GenerateRequestsPerDayPerProjectPerModel-FreeTier"), reply([{ text: "Hi" }])]);
+    const p = provider();
+    await p.createMessage(request);
+    vi.setSystemTime(Date.now() + 59 * 60_000);
+    expect(p.model).toBe("second");
+    vi.setSystemTime(Date.now() + 2 * 60_000);
+    expect(p.model).toBe("first");
+  });
+
+  it("reports the limit when every model is exhausted, and does not switch on a bad key", async () => {
+    const all = fakeGemini([quotaError("GenerateRequestsPerMinute")]);
+    expect((await provider().createMessage(request).catch((e) => e)).status).toBe(429);
+    expect(used(all)).toEqual(["first", "second"]);
+    const badKey = fakeGemini([{ status: 403, json: {} }]);
+    expect((await provider().createMessage(request).catch((e) => e)).status).toBe(503);
+    expect(used(badKey)).toEqual(["first"]);
+  });
+});
+
 describe("intended challenge path on Gemini", () => {
   it("runs the multi-step tool loop and replays the thought signature", async () => {
     const calls = fakeGemini([

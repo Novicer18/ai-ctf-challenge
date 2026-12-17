@@ -9,7 +9,18 @@ import { participantIdentity } from "@/lib/members-data";
 
 /** Upper bound on stored transcript size; beyond this the user must clear the chat. */
 const MAX_HISTORY_CHARS = 400_000;
-const MAX_USER_TURNS = 40;
+/** Total messages one guest may send. Clearing the chat does not reset it. */
+export const MAX_GUEST_MESSAGES = 20;
+/**
+ * Role given to a guest's messages when they clear the chat: the text is
+ * erased and hidden, but the row remains so it still counts toward the limit.
+ */
+const CLEARED_ROLE = "user-cleared";
+
+export interface MessageQuota {
+  used: number;
+  limit: number;
+}
 
 export interface DisplayMessage {
   id: string;
@@ -52,13 +63,19 @@ function toDisplay(row: { id: string; role: string; content: string; toolCalls: 
 }
 
 export async function getChatHistory(participantId: string): Promise<DisplayMessage[]> {
-  const rows = await prisma.chatMessage.findMany({ where: { participantId }, orderBy: { createdAt: "asc" } });
+  const rows = await prisma.chatMessage.findMany({ where: { participantId, role: { not: CLEARED_ROLE } }, orderBy: { createdAt: "asc" } });
   return rows.map(toDisplay);
+}
+
+export async function getMessageQuota(participantId: string): Promise<MessageQuota> {
+  const used = await prisma.chatMessage.count({ where: { participantId, role: { in: ["user", CLEARED_ROLE] } } });
+  return { used, limit: MAX_GUEST_MESSAGES };
 }
 
 export async function clearChat(participantId: string): Promise<void> {
   await prisma.$transaction([
-    prisma.chatMessage.deleteMany({ where: { participantId } }),
+    prisma.chatMessage.deleteMany({ where: { participantId, role: "assistant" } }),
+    prisma.chatMessage.updateMany({ where: { participantId, role: "user" }, data: { role: CLEARED_ROLE, content: "" } }),
     prisma.participant.update({ where: { id: participantId }, data: { aiHistory: "[]" } }),
   ]);
 }
@@ -66,15 +83,18 @@ export async function clearChat(participantId: string): Promise<void> {
 export async function sendChatMessage(
   participant: Participant,
   userMessage: string,
-): Promise<{ user: DisplayMessage; assistant: DisplayMessage }> {
+): Promise<{ user: DisplayMessage; assistant: DisplayMessage; quota: MessageQuota }> {
   if (inflight.has(participant.id)) {
     throw new AIServiceError(409, "Hold on — I'm still answering your previous message.");
   }
   inflight.add(participant.id);
   try {
     const history = parseHistory(participant.aiHistory);
-    const userTurns = await prisma.chatMessage.count({ where: { participantId: participant.id, role: "user" } });
-    if (userTurns >= MAX_USER_TURNS || participant.aiHistory.length > MAX_HISTORY_CHARS) {
+    const { used, limit } = await getMessageQuota(participant.id);
+    if (used >= limit) {
+      throw new AIServiceError(403, `You've used all ${limit} of your messages. If you found the flag, submit it on the Challenge page.`);
+    }
+    if (participant.aiHistory.length > MAX_HISTORY_CHARS) {
       throw new AIServiceError(413, "This conversation is getting long. Please clear the chat to start fresh.");
     }
 
@@ -108,7 +128,7 @@ export async function sendChatMessage(
         data: { aiHistory: JSON.stringify(turn.history), lastSeenAt: new Date() },
       }),
     ]);
-    return { user: toDisplay(userRow), assistant: toDisplay(assistantRow) };
+    return { user: toDisplay(userRow), assistant: toDisplay(assistantRow), quota: { used: used + 1, limit } };
   } finally {
     inflight.delete(participant.id);
   }

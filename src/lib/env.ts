@@ -35,16 +35,28 @@ export function getEnvFlag(): string | null {
 
 export type ProviderSetting = "auto" | "anthropic" | "gemini" | "mock";
 
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_GEMINI_FALLBACK_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite";
+
+/** Comma-separated GEMINI_FALLBACK_MODELS; unset = defaults, "off" = no switching. */
+function geminiFallbackModels(primary: string): string[] {
+  const raw = process.env.GEMINI_FALLBACK_MODELS?.trim() || DEFAULT_GEMINI_FALLBACK_MODELS;
+  if (raw.toLowerCase() === "off") return [];
+  return [...new Set(raw.split(",").map((m) => m.trim()).filter((m) => m && m !== primary))];
+}
+
 export function getAIConfig() {
   const provider = (process.env.AI_PROVIDER?.trim().toLowerCase() || "auto") as ProviderSetting;
   const effort = process.env.ANTHROPIC_EFFORT?.trim().toLowerCase() || undefined;
   const fallbacks = process.env.ANTHROPIC_FALLBACKS?.trim().toLowerCase() || "default";
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim() || undefined;
+  const geminiModel = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
   return {
     provider: (["auto", "anthropic", "gemini", "mock"].includes(provider) ? provider : "auto") as ProviderSetting,
     hasApiKey: Boolean(process.env.ANTHROPIC_API_KEY?.trim() || process.env.ANTHROPIC_AUTH_TOKEN?.trim()),
     geminiApiKey,
-    geminiModel: process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash",
+    geminiModel,
+    geminiFallbackModels: geminiFallbackModels(geminiModel),
     model: process.env.ANTHROPIC_MODEL?.trim() || "claude-opus-5-5",
     effort: effort && ["low", "medium", "high", "xhigh", "max"].includes(effort) ? effort : undefined,
     fallbacks: fallbacks === "off" ? ("off" as const) : ("default" as const),

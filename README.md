@@ -153,7 +153,8 @@ npm start                     # NODE_ENV=production, port 3000
 | `DATABASE_URL` | yes | **Pooled** PostgreSQL URL (on Neon, the host contains `-pooler`). Used by the app. |
 | `DIRECT_URL` | yes | **Unpooled** PostgreSQL URL (same Neon host without `-pooler`). Used by Prisma Migrate. |
 | `GEMINI_API_KEY` | for Gemini | Google AI Studio key (`AIza…`), server-side only. Sent to Google in the `x-goog-api-key` header, never in a URL. `GOOGLE_API_KEY` also works. |
-| `GEMINI_MODEL` | no | Gemini model ID. Defaults to `gemini-2.5-flash`. |
+| `GEMINI_MODEL` | no | Gemini model tried first. Defaults to `gemini-3.5-flash-lite`. |
+| `GEMINI_FALLBACK_MODELS` | no | Comma-separated models to switch to, on the same key, when the first is out of quota, overloaded, timed out or retired. Defaults to `gemini-3.5-flash-lite,gemini-3.1-flash-lite` (the one already in use is skipped). `off` disables switching. |
 | `ANTHROPIC_API_KEY` | for Claude | Server-side only. |
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-opus-5-5`. |
 | `ANTHROPIC_EFFORT` | no | `low` / `medium` / `high` / `xhigh` / `max`. Default `low` (fast, cheap chat). Leave empty for the model's own default. |
@@ -200,7 +201,9 @@ separate.
   participant's chat transcript and progress, and each browser gets a fresh session on its next
   request.
 * **One participant:** use **Reset** next to their row in *Recent participants*.
-* **A participant themselves:** the **Clear** button in the chat wipes their conversation.
+* **A participant themselves:** the **Clear** button in the chat wipes their conversation, but not
+  their message count. Each guest can send **20 messages in total** (`MAX_GUEST_MESSAGES` in
+  `src/lib/ai/chat-service.ts`); failed messages don't count. An organizer reset gives them a new 20.
 * **Full wipe:** there is deliberately no reset script, because the database is a real Neon
   database. Use **Reset all challenge sessions** above; member records are never touched by it.
 

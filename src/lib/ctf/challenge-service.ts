@@ -71,7 +71,7 @@ export async function getChallengeStats() {
     prisma.participant.count(),
     prisma.participant.count({ where: { solved: true } }),
     prisma.participant.aggregate({ _sum: { submissionAttempts: true } }),
-    prisma.chatMessage.count({ where: { role: "user" } }),
+    prisma.chatMessage.count({ where: { role: { not: "assistant" } } }),
     prisma.participant.findMany({
       orderBy: { lastSeenAt: "desc" },
       take: 50,

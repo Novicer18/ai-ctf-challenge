@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { attachSessionCookie, readParticipantId, getOrCreateParticipant, getParticipant } from "@/lib/auth/session";
-import { clearChat, getChatHistory, sendChatMessage } from "@/lib/ai/chat-service";
+import { clearChat, getChatHistory, getMessageQuota, MAX_GUEST_MESSAGES, sendChatMessage } from "@/lib/ai/chat-service";
 import { AIServiceError } from "@/lib/ai/types";
 import { chatMessageSchema, firstIssue } from "@/lib/validation";
 import { limiters } from "@/lib/security/rate-limit";
@@ -9,11 +9,12 @@ import { checkSameOrigin, clientIp, jsonError, rateLimited, readJson } from "@/l
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-/** GET: this participant's own chat history. */
+/** GET: this participant's own chat history and message allowance. */
 export async function GET(req: NextRequest) {
   const participant = await getParticipant(req);
-  if (!participant) return NextResponse.json({ messages: [] });
-  return NextResponse.json({ messages: await getChatHistory(participant.id) });
+  if (!participant) return NextResponse.json({ messages: [], quota: { used: 0, limit: MAX_GUEST_MESSAGES } });
+  const [messages, quota] = await Promise.all([getChatHistory(participant.id), getMessageQuota(participant.id)]);
+  return NextResponse.json({ messages, quota });
 }
 
 /** POST: send a message to the AI assistant. */
