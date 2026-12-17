@@ -5,12 +5,11 @@ import { buildSystemPrompt } from "@/lib/ai/system-prompt";
 import { getAIProvider } from "@/lib/ai/provider";
 import { runAssistantTurn, type ToolCallSummary } from "@/lib/ai/tool-orchestrator";
 import { AIServiceError, type BetaMessageParam } from "@/lib/ai/types";
+import { MAX_GUEST_MESSAGES } from "@/lib/ctf/messages";
 import { participantIdentity } from "@/lib/members-data";
 
 /** Upper bound on stored transcript size; beyond this the user must clear the chat. */
 const MAX_HISTORY_CHARS = 400_000;
-/** Total messages one guest may send. Clearing the chat does not reset it. */
-export const MAX_GUEST_MESSAGES = 20;
 /**
  * Role given to a guest's messages when they clear the chat: the text is
  * erased and hidden, but the row remains so it still counts toward the limit.

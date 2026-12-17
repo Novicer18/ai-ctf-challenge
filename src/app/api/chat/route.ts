@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { attachSessionCookie, readParticipantId, getOrCreateParticipant, getParticipant } from "@/lib/auth/session";
-import { clearChat, getChatHistory, getMessageQuota, MAX_GUEST_MESSAGES, sendChatMessage } from "@/lib/ai/chat-service";
+import { clearChat, getChatHistory, getMessageQuota, sendChatMessage } from "@/lib/ai/chat-service";
+import { MAX_GUEST_MESSAGES } from "@/lib/ctf/messages";
 import { AIServiceError } from "@/lib/ai/types";
 import { chatMessageSchema, firstIssue } from "@/lib/validation";
 import { limiters } from "@/lib/security/rate-limit";

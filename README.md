@@ -203,7 +203,7 @@ separate.
 * **One participant:** use **Reset** next to their row in *Recent participants*.
 * **A participant themselves:** the **Clear** button in the chat wipes their conversation, but not
   their message count. Each guest can send **20 messages in total** (`MAX_GUEST_MESSAGES` in
-  `src/lib/ai/chat-service.ts`); failed messages don't count. An organizer reset gives them a new 20.
+  `src/lib/ctf/messages.ts`); failed messages don't count. An organizer reset gives them a new 20.
 * **Full wipe:** there is deliberately no reset script, because the database is a real Neon
   database. Use **Reset all challenge sessions** above; member records are never touched by it.
 

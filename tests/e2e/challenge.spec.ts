@@ -44,6 +44,7 @@ test.describe("CSEC-ASTU AI CTF", () => {
     await expect(session).toContainText("Logged in as: Guest");
     await expect(session).toContainText("User ID: guest");
     await expect(page.getByTestId("mock-mode-badge")).toBeVisible();
+    await expect(page.getByTestId("message-limit-notice")).toHaveText("You can send a maximum of 20 messages");
     await expect(page.getByText("Hello, Cyber Explorer! Welcome to CSEC-ASTU.")).toBeVisible();
 
     const input = page.getByLabel("Message", { exact: true });

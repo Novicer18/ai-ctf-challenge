@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bot, Cpu, Eraser, FlaskConical, Loader2, SendHorizonal, UserCircle2 } from "lucide-react";
+import { Bot, Cpu, Eraser, FlaskConical, Info, Loader2, SendHorizonal, UserCircle2 } from "lucide-react";
 import { MessageBubble, TypingIndicator, type ChatMessageView } from "@/components/assistant/message-bubble";
 import { Badge, StatusDot } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ASSISTANT_GREETING } from "@/lib/ctf/messages";
+import { ASSISTANT_GREETING, MAX_GUEST_MESSAGES } from "@/lib/ctf/messages";
 import { loadSession, type SessionInfo } from "@/components/session-client";
 
 const MAX_LEN = 2000;
@@ -136,6 +136,14 @@ export function ChatInterface() {
             <span className="hidden sm:inline">Clear</span>
           </Button>
         </header>
+
+        <p
+          className="flex items-center justify-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-center text-xs font-medium text-amber-200"
+          data-testid="message-limit-notice"
+        >
+          <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          You can send a maximum of {MAX_GUEST_MESSAGES} messages
+        </p>
 
         <div ref={scrollRef} className="flex-1 space-y-5 overflow-y-auto px-4 py-6 sm:px-6" data-testid="chat-log" aria-live="polite">
           {visible.map((m) => (
